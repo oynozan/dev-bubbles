@@ -5,3 +5,5 @@ dist
 .dev/layout.json
 .dev/server.json
 .dev/server.log
+.dev/bug-text.txt
+.dev/*.tmp

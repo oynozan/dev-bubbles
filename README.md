@@ -62,9 +62,9 @@ flowchart LR
 | --- | --- |
 | SessionStart | Starts the map server if it is not running, reminds the agent of the rules and records the problems the map already has |
 | UserPromptSubmit | When your message reads like a problem report ("doesn't work", "broken", "error"), tells the agent to put the bug on the map before investigating |
-| Stop | While the map has a problem that was not there when the session started, such as a new file that matches no component or invalid JSON, keeps the agent from ending its turn until it fixes the map, at most once per turn. Untracked files of your own that were already unmapped never block it |
+| Stop | When the map has a problem that was not there when the session started, such as a new file that matches no component or invalid JSON, asks the agent to fix the map before it ends its turn, once for each problem. Untracked files of your own that were already unmapped never block it |
 
-Each hook first checks that the Dev Bubbles CLI is there and does nothing when it is not, so you can commit `.claude/settings.json` and teammates who have not set up Dev Bubbles never notice the hooks.
+Each hook first checks that the Dev Bubbles CLI is there and does nothing when it is not, so you can commit `.claude/settings.json` and teammates who have not set up Dev Bubbles never notice the hooks. The hooks act on the project Claude Code was started in, and stay silent in Claude Code child sessions such as workflow agents, or whenever `DEV_BUBBLES_HOOKS=0` is set. The background server stops by itself when its build changes or the clone is removed.
 
 ## What you see
 
@@ -110,8 +110,9 @@ dev-bubbles <command> [repo] [options]
 | `serve` | Serve the map in the foreground on port 4747, or a free port if 4747 is busy. The default command |
 | `up` | Start the server in the background unless it already runs, and print its URL. `--open` opens the browser |
 | `down` | Stop the background server |
-| `init` | Set up a project: `.dev/` files, gitignore entries, the `/map` and `/bug` commands, the skill, the `CLAUDE.md` section and the hooks. Safe to re-run |
+| `init` | Set up a project: `.dev/` files, gitignore entries, the `/map` and `/bug` commands, the skill, the `CLAUDE.md` section and the hooks. Safe to re-run. `--check` only lists the files it would change |
 | `summary` | Print the repo overview the agent maps from, including unmapped files and unmatched HTTP calls |
+| `components` | List component ids, labels and file counts. `--find <words>` keeps the matching ones and `--depth <n>` cuts the tree |
 | `validate` | Check `components.json` and `bugs.json` and print each error with its JSON path |
 | `bug open <title>` | Open a bug and print its id |
 | `bug mark <id> <target> <suspected\|confirmed> [reason]` | Mark a component id or a file path |
@@ -119,7 +120,7 @@ dev-bubbles <command> [repo] [options]
 | `bug fix <id>` | Close the bug, which clears its marks |
 | `bug list` | Print the open bugs and their marks |
 
-Options: `--repo <path>`, `--port <n>`, `--open`, `--tracked-only` (leave out files git does not track), `-h`. The server only listens on `127.0.0.1`.
+Options: `--repo <path>`, `--port <n>`, `--open`, `--tracked-only` (leave out files git does not track), `--text-file <path>` (read the title of `bug open` or the reason of `bug mark` from a file, `-` for stdin, so the text never passes through a shell), `-h`. Put `--` before bug arguments that may start with a dash. The agent writes its bug text to `.dev/bug-text.txt`, which the command removes once read. The server only listens on `127.0.0.1`.
 
 ### The .dev/ folder
 
@@ -128,6 +129,7 @@ Options: `--repo <path>`, `--port <n>`, `--open`, `--tracked-only` (leave out fi
 | `components.json` | The agent's component map | yes |
 | `dev-bubbles/` | The Dev Bubbles clone | no |
 | `bugs.json` | Open and fixed bugs with their marks | no |
+| `bug-text.txt` | The text for the next `bug` command, removed once read | no |
 | `layout.json` | Bubbles you pinned by dragging | no |
 | `server.json`, `server.log` | The running server's pid, URL and log | no |
 

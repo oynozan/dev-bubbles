@@ -14,6 +14,7 @@ const startTimeoutMs = 10_000
 const pollMs = 200
 // Past the longest a holder can wait for its server, so a reused pid cannot keep a dead lock alive
 const lockStaleMs = startTimeoutMs + 5000
+const buildCheckMs = 1000
 
 export function serverLogPath(repoRoot: string): string {
     return path.join(repoRoot, configDir, 'server.log')
@@ -35,6 +36,23 @@ export function recordServer(repoRoot: string, url: string): void {
         if (readServerFile(repoRoot)?.pid === process.pid) fs.rmSync(serverFilePath(repoRoot), { force: true })
     })
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit())
+}
+
+// The CLI file stands for the build. A server must outlive neither a rebuild, which would mix its old API with the new
+// web app, nor a deleted clone, which leaves no command to stop it, so the next session or up starts the current one.
+export function stopWhenBuildChanges(cliFile: string | undefined): void {
+    if (!cliFile) return
+    const stamp = () => {
+        const stats = fs.statSync(cliFile, { throwIfNoEntry: false })
+        return stats ? `${stats.mtimeMs}:${stats.size}` : undefined
+    }
+    const started = stamp()
+    if (started === undefined) return
+    setInterval(() => {
+        if (stamp() === started) return
+        console.log(`Dev Bubbles stopped because ${cliFile} changed or was removed`)
+        process.exit(0)
+    }, buildCheckMs).unref()
 }
 
 // The URL check catches a stale file whose pid the system has since given to another process

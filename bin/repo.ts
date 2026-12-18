@@ -1,12 +1,12 @@
 import path from 'node:path'
 import { resolveBugs } from '../server/bugs.ts'
-import { buildTree, checkManifest, listComponents, treeIds } from '../server/components.ts'
+import { buildTree, checkManifest, flattenTree, listComponents, treeIds } from '../server/components.ts'
 import { createInventory, listRepoFiles } from '../server/inventory.ts'
 import type { InventoryFile } from '../server/inventory.ts'
 import { configDir, readJsonFile } from '../server/json-file.ts'
 import type { JsonFileResult } from '../server/json-file.ts'
 import { findPackageRoot } from '../server/package-root.ts'
-import { bugsFileSchema, manifestSchema, UNMAPPED_ID } from '../shared/schema.ts'
+import { bugsFileSchema, manifestSchema, ownFilesId, UNMAPPED_ID } from '../shared/schema.ts'
 import type { Manifest, TreeNode } from '../shared/schema.ts'
 
 export type RepoState = {
@@ -37,7 +37,19 @@ export async function findErrors(repoRoot: string, trackedOnly: boolean): Promis
         ...(bugsResult.status === 'invalid' ? bugsResult.errors : []),
         ...(bugsResult.status === 'ok' ? resolveBugs(bugsResult.value, nodeIds).errors : []),
         ...unmappedPaths(root).map((filePath) => `components.json: ${filePath} matches no component`),
+        ...(manifest ? findOwnFiles(root) : []),
     ]
+}
+
+// One error per file, so a new file on such a component is a new problem for the Stop hook
+function findOwnFiles(root: TreeNode): string[] {
+    return flattenTree(root).flatMap((node) => {
+        if (node.kind !== 'component') return []
+        const ownFiles = node.children?.find((child) => child.id === ownFilesId(node.id))?.files ?? []
+        return ownFiles.map((file) => (
+            `components.json: ${file.path} sits on ${node.id}, which also has sub-components. Move it into one of them, or widen a child's glob`
+        ))
+    })
 }
 
 function findEmptyComponents(manifest: Manifest, nodeIds: ReadonlySet<string>): string[] {

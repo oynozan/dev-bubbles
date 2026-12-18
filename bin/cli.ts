@@ -12,9 +12,9 @@ import { configDir, errorMessage } from '../server/json-file.ts'
 import type { JsonFileResult } from '../server/json-file.ts'
 import { fileId, ownFilesId } from '../shared/schema.ts'
 import type { Edge, FileRef, Manifest, TreeNode } from '../shared/schema.ts'
-import { openInBrowser, recordServer, startBackgroundServer, stopBackgroundServer } from './background.ts'
+import { openInBrowser, recordServer, startBackgroundServer, stopBackgroundServer, stopWhenBuildChanges } from './background.ts'
 import { bugUsage, runBugCommand } from './bugs.ts'
-import { runHook } from './hooks.ts'
+import { hooksEnabled, runHook } from './hooks.ts'
 import { init } from './init.ts'
 import { findErrors, loadRepo, unmappedPaths } from './repo.ts'
 
@@ -23,7 +23,7 @@ const listLimit = 200
 const importPairLimit = 30
 // ponytail: a fixed list of languages the edge detector does not read, a type missing here just goes unlisted
 const otherCodeFile = /\.(?:py|rb|go|rs|java|kt|kts|scala|swift|m|mm|c|h|cc|cpp|hpp|cs|fs|php|dart|ex|exs|erl|hs|lua|jl|zig|clj|elm|vue|svelte|astro|html)$/i
-const commands = new Set(['serve', 'up', 'down', 'init', 'summary', 'validate', 'bug', 'hook'])
+const commands = new Set(['serve', 'up', 'down', 'init', 'summary', 'components', 'validate', 'bug', 'hook'])
 
 const usage = `Usage: dev-bubbles [command] [repo] [options]
 
@@ -33,9 +33,11 @@ Commands:
     down            Stop the background map server
     init            Set up ${configDir}/, the Claude Code commands and hooks and the CLAUDE.md section in the repo
     summary         Print a compact overview of the repo for a coding agent
+    components      List the component ids, labels and file counts, narrowed by --find or --depth
     validate        Check components.json and bugs.json, exit 1 on any error
     bug             Record a bug on the map, see below
-    hook <event>    Run the Claude Code hook for session, prompt or stop, with the hook input on stdin
+    hook <event>    Run the Claude Code hook for session, prompt or stop, with the hook input on stdin. Silent with
+                    DEV_BUBBLES_HOOKS=0 and in Claude Code child sessions, which no person watches
 
 ${bugUsage}
 
@@ -43,7 +45,10 @@ Options:
     --repo <path>   Repository when [repo] is not given (default: $DEV_BUBBLES_REPO or the current directory)
     --port <n>      Port for serve, 0 picks a free one (default: ${defaultPort}, or a free one when it is busy)
     --open          Open the map in the browser (up)
-    --tracked-only  Leave out files git does not track (serve, summary, validate)
+    --check         List the files init would change and exit 1 if there are any, without writing (init)
+    --tracked-only  Leave out files git does not track (serve, summary, components, validate)
+    --find <words>  List only the components whose id or label holds one of the words (components)
+    --depth <n>     List the components down to this level, 0 is the top (components)
     -h, --help      Show this help`
 
 function fail(message: string): never {
@@ -60,6 +65,10 @@ function readArgs() {
                 port: { type: 'string' },
                 open: { type: 'boolean', default: false },
                 'tracked-only': { type: 'boolean', default: false },
+                'text-file': { type: 'string' },
+                check: { type: 'boolean', default: false },
+                find: { type: 'string' },
+                depth: { type: 'string' },
                 help: { type: 'boolean', short: 'h' },
             },
         })
@@ -89,6 +98,7 @@ async function serve(repo: string, port: number | undefined, trackedOnly: boolea
         })
         const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
         recordServer(repoRoot, url)
+        stopWhenBuildChanges(process.argv[1])
         console.log(`Dev Bubbles serving ${repo} at ${url}`)
     } catch (error) {
         fail(isAddressInUse(error) ? `Port ${port} is already in use, pick another with --port <n>` : errorMessage(error))
@@ -108,9 +118,9 @@ async function summarize(repoRoot: string, trackedOnly: boolean): Promise<string
     const { edges, unmatchedCalls } = await createEdgeIndex(repoRoot).update(files, manifest)
     return [
         `${path.basename(repoRoot)}: ${countOf(files.length, 'file')}, ${sumLoc(files)} LOC`,
-        section('Directories:', describeDirectories(buildTree('', files, undefined))),
+        section('Directories:', fitByDepth(describeDirectories(buildTree('', files, undefined)), 'deeper folders are left out')),
         section('Top cross-directory imports (importing dir -> imported dir: count):', describeImportPairs(edges)),
-        section('Components (id, label: files):', describeComponents(manifestResult, root)),
+        section('Components (id, label: files):', listComponentLines(manifestResult, root, {})),
         section(
             'Components with both sub-components and own files (own files show as an extra leaf named after the component, move them into a sub-component):',
             capList(describeOwnFiles(root)),
@@ -129,16 +139,29 @@ function section(title: string, lines: string[]): string {
     return [title, ...body.map((line) => `  ${line}`)].join('\n')
 }
 
-function capList(lines: string[]): string[] {
+function capList(lines: string[], narrow?: string): string[] {
     if (lines.length <= listLimit) return lines
-    return [...lines.slice(0, listLimit), `... and ${lines.length - listLimit} more`]
+    return [...lines.slice(0, listLimit), `... and ${lines.length - listLimit} more${narrow ? `, ${narrow}` : ''}`]
 }
 
-function describeDirectories(node: TreeNode, depth = 0): string[] {
+type TreeLine = { depth: number, text: string }
+
+// The deepest levels that fit, so a big tree still shows every top-level entry
+function fitByDepth(lines: TreeLine[], note: string): string[] {
+    const texts = (maxDepth: number) => lines.filter(({ depth }) => depth <= maxDepth).map(({ text }) => text)
+    if (lines.length <= listLimit) return texts(Infinity)
+    let maxDepth = -1
+    while (texts(maxDepth + 1).length <= listLimit) maxDepth++
+    if (maxDepth === -1) return capList(texts(0), note)
+    const kept = texts(maxDepth)
+    return [...kept, `... and ${lines.length - kept.length} more below level ${maxDepth}, ${note}`]
+}
+
+function describeDirectories(node: TreeNode, depth = 0): TreeLine[] {
     return (node.children ?? []).filter((child) => child.id !== ownFilesId(node.id)).flatMap((dir) => {
         const dirFiles = fileRefs(dir)
-        const line = `${'  '.repeat(depth)}${dir.label}/  ${countOf(dirFiles.length, 'file')}, ${sumLoc(dirFiles)} LOC`
-        return [line, ...describeDirectories(dir, depth + 1)]
+        const text = `${'  '.repeat(depth)}${dir.label}/  ${countOf(dirFiles.length, 'file')}, ${sumLoc(dirFiles)} LOC`
+        return [{ depth, text }, ...describeDirectories(dir, depth + 1)]
     })
 }
 
@@ -157,16 +180,27 @@ function describeImportPairs(edges: Edge[]): string[] {
         .map(([pair, count]) => `${pair}: ${count}`)
 }
 
-function describeComponents(manifestResult: JsonFileResult<Manifest>, root: TreeNode): string[] {
+type ComponentFilter = { find?: string, depth?: number }
+
+function listComponentLines(manifestResult: JsonFileResult<Manifest>, root: TreeNode, filter: ComponentFilter): string[] {
     if (manifestResult.status === 'invalid') return ['components.json is invalid, run dev-bubbles validate']
     if (manifestResult.status === 'missing' || manifestResult.value.components.length === 0) {
         return [`No components yet, write ${configDir}/components.json`]
     }
     const nodes = new Map(flattenTree(root).map((node) => [node.id, node]))
-    return listComponents(manifestResult.value.components).map(({ def, depth }) => {
+    const entries = listComponents(manifestResult.value.components).map(({ def, depth }) => {
         const node = nodes.get(def.id)
-        return `${'  '.repeat(depth)}${def.id}, ${def.label}: ${node ? fileRefs(node).length : 0}`
+        return { def, depth, line: `${def.id}, ${def.label}: ${node ? fileRefs(node).length : 0}` }
     })
+    const narrow = 'narrow it with components --find <words> or components --depth <n>'
+    if (filter.find !== undefined) {
+        const words = filter.find.toLowerCase().split(/\s+/).filter(Boolean)
+        const found = entries.filter(({ def }) => words.some((word) => `${def.id} ${def.label}`.toLowerCase().includes(word)))
+        return found.length > 0 ? capList(found.map(({ line }) => line), narrow) : [`No component matches ${filter.find}`]
+    }
+    const lines = entries.map(({ depth, line }) => ({ depth, text: `${'  '.repeat(depth)}${line}` }))
+    if (filter.depth !== undefined) return capList(lines.filter(({ depth }) => depth <= filter.depth!).map(({ text }) => text), narrow)
+    return fitByDepth(lines, narrow)
 }
 
 function describeOwnFiles(root: TreeNode): string[] {
@@ -212,6 +246,12 @@ function directoryOf(nodeId: string): string {
     return path.posix.dirname(nodeId.slice(fileId('').length))
 }
 
+async function components(repoRoot: string, trackedOnly: boolean, find: string | undefined, depth: string | undefined): Promise<string> {
+    if (depth !== undefined && !/^\d+$/.test(depth)) fail(`Invalid depth: ${depth}`)
+    const { manifestResult, root } = await loadRepo(repoRoot, trackedOnly)
+    return listComponentLines(manifestResult, root, { find, depth: depth === undefined ? undefined : Number(depth) }).join('\n')
+}
+
 /* Validate */
 
 async function validate(repoRoot: string, trackedOnly: boolean): Promise<number> {
@@ -236,10 +276,15 @@ if (!commands.has(command)) fail(`Unknown command: ${command}\n\n${usage}`)
 if (command === 'hook') {
     // A failing hook must never get in the way of the user's Claude Code session
     process.on('uncaughtException', () => process.exit(0))
-    await runHook(args[0], process.cwd())
+    // Claude Code names the project, while the working directory follows the session's cd
+    if (hooksEnabled(process.env)) await runHook(args[0], process.env.CLAUDE_PROJECT_DIR || process.cwd())
 } else {
     const repoArg = command === 'bug' ? undefined : args[0]
     if (command !== 'bug' && args.length > 1) fail(`Unexpected arguments: ${args.slice(1).join(' ')}\n\n${usage}`)
+    if (values['text-file'] !== undefined && !(command === 'bug' && ['open', 'mark'].includes(args[0]))) {
+        fail('--text-file only works with bug open and bug mark')
+    }
+    if (values.check && command !== 'init') fail('--check only works with init')
 
     const repo = path.resolve(repoArg ?? values.repo ?? process.env.DEV_BUBBLES_REPO ?? process.cwd())
     if (!fs.statSync(repo, { throwIfNoEntry: false })?.isDirectory()) {
@@ -253,11 +298,12 @@ if (command === 'hook') {
     } else {
         try {
             const repoRoot = await findRepoRoot(repo)
-            if (command === 'init') init(repoRoot)
+            if (command === 'init') process.exitCode = init(repoRoot, values.check)
             else if (command === 'up') await up(repoRoot, values.open)
             else if (command === 'down') console.log(await stopBackgroundServer(repoRoot))
-            else if (command === 'bug') console.log(await runBugCommand(repoRoot, args))
+            else if (command === 'bug') console.log(await runBugCommand(repoRoot, args, values['text-file']))
             else if (command === 'summary') console.log(await summarize(repoRoot, trackedOnly))
+            else if (command === 'components') console.log(await components(repoRoot, trackedOnly, values.find, values.depth))
             else process.exitCode = await validate(repoRoot, trackedOnly)
         } catch (error) {
             fail(errorMessage(error))
