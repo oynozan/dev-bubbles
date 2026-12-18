@@ -1,6 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import micromatch from 'micromatch'
 import { describe, expect, it } from 'vitest'
 import type { ComponentDef, Manifest, TreeNode } from '../shared/schema.ts'
-import { buildTree, checkManifest, flattenTree, treeIds } from './components.ts'
+import { buildTree, checkManifest, flattenTree, globPrefix, listComponents, treeIds } from './components.ts'
 import type { InventoryFile } from './inventory.ts'
 
 function files(...paths: string[]): InventoryFile[] {
@@ -210,5 +213,74 @@ describe('checkManifest', () => {
             { httpEdges: [{ from: 'web', to: 'api.billing' }] },
         ))
         expect(errors).toEqual(['components.json: httpEdges[0].to: unknown component id api.billing'])
+    })
+})
+
+// Every file used to run every glob, which took half a second per hook on a repo with 500 components
+describe('glob index', () => {
+    const tricky = [
+        'src/**', 'src/*', 'package.json', '*', '**', '**/*.snap', './src/**', 'src/', 'src/**/', '!src/**',
+        'src/server/{auth,billing}/**', '{src,web}/**', 'src/app/(app)/**', 'src/app/[id]/route.ts', 'src/\\(app\\)/**',
+        'src/@(auth|web)/**', 'migrations/*task*.sql', 'a/b?c/**', '.claude/**', 'src/**/*.test.ts', 'src/./a.ts', 'src/../web/**',
+    ]
+    const paths = [
+        'src', 'src/a.ts', 'src/server/auth/x.ts', 'src/server/billing/y.ts', 'srcx/a.ts', 'web/src/App.tsx',
+        'package.json', 'package.json.bak', 'a.snap', 'deep/x.snap', 'src/app/(app)/page.tsx', 'src/app/app/page.tsx',
+        'src/app/[id]/route.ts', 'src/app/i/route.ts', 'src/(app)/x.ts', 'src/auth/x.ts', 'migrations/012_task_links.sql',
+        'migrations/x/task.sql', 'a/bxc/d.ts', '.claude/settings.json', 'src/x/y.test.ts', '.dev/components.json', 'web/x.ts',
+    ]
+
+    function matchesOutsidePrefix(glob: string, filePaths: string[]): string[] {
+        const prefix = globPrefix(glob)
+        return filePaths.filter((filePath) => micromatch.isMatch(filePath, glob, { dot: true })
+            && !(prefix === '' || filePath === prefix || filePath.startsWith(`${prefix}/`)))
+    }
+
+    it('never puts a path a glob matches outside the glob\'s literal folders', () => {
+        for (const glob of tricky) expect([glob, matchesOutsidePrefix(glob, paths)]).toEqual([glob, []])
+        expect(globPrefix('src/server/{auth,billing}/**')).toBe('src/server')
+        expect(globPrefix('package.json')).toBe('package.json')
+        expect(globPrefix('!src/**')).toBe('')
+        expect(globPrefix('**/*.snap')).toBe('')
+        expect(globPrefix('src/app/\\(app\\)/**')).toBe('src/app')
+    })
+
+    it('holds for every glob of this repo\'s own map and every file it tracks', () => {
+        const ownMap = JSON.parse(fs.readFileSync(new URL('../.dev/components.json', import.meta.url), 'utf8')) as Manifest
+        const repoFiles = execFileSync('git', ['ls-files'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' }).split('\n').filter(Boolean)
+        const globs = listComponents(ownMap.components).flatMap(({ def }) => [...def.include, ...(def.exclude ?? [])])
+        expect(globs.length).toBeGreaterThan(10)
+        for (const glob of globs) expect([glob, matchesOutsidePrefix(glob, repoFiles)]).toEqual([glob, []])
+    })
+
+    it('assigns every file to the same component as checking every glob would', () => {
+        const defs: ComponentDef[] = [
+            { id: 'root', label: 'Root', include: ['*', 'package.json'] },
+            {
+                id: 'src', label: 'Src', include: ['src/**', './src/**'], children: [
+                    { id: 'src.server', label: 'Server', include: ['src/server/{auth,billing}/**'], exclude: ['src/server/auth/skip.ts'] },
+                    { id: 'src.tests', label: 'Tests', include: ['**/*.test.ts'] },
+                    { id: 'src.app', label: 'App', include: ['src/app/(app)/**', 'src/app/[id]/route.ts', 'src/@(auth|web)/**'] },
+                    { id: 'src.rest', label: 'Rest', include: ['src/**', '!src/server/**'] },
+                ],
+            },
+            { id: 'snaps', label: 'Snapshots', include: ['**/*.snap'] },
+            { id: 'odd', label: 'Odd', include: ['src/\\(app\\)/**', 'src/./a.ts', 'a/b?c/**', 'migrations/*task*.sql'] },
+        ]
+        const filePaths = [...paths, 'src/server/auth/skip.ts', 'src/server/auth/a.test.ts', 'src/server/other/x.ts', 'src/web/y.ts']
+        const compiled = listComponents(defs).map(({ def, depth }) => ({
+            def, depth,
+            matches: (filePath: string) => def.include.some((glob) => micromatch.isMatch(filePath, glob, { dot: true }))
+                && !(def.exclude ?? []).some((glob) => micromatch.isMatch(filePath, glob, { dot: true })),
+        }))
+        const naiveOwner = (filePath: string) => {
+            let owner: (typeof compiled)[number] | undefined
+            for (const component of compiled) if ((!owner || component.depth > owner.depth) && component.matches(filePath)) owner = component
+            return owner?.def.id ?? 'unmapped'
+        }
+        const root = buildTree('repo', files(...filePaths), manifest(defs))
+        for (const filePath of filePaths) {
+            expect([filePath, ownerOf(root, filePath)?.replace(/^own:/, '')]).toEqual([filePath, naiveOwner(filePath)])
+        }
     })
 })

@@ -10,7 +10,7 @@ export type ComponentEntry = {
 }
 
 type CompiledComponent = ComponentEntry & {
-    matches: (filePath: string) => boolean
+    isExcluded: (filePath: string) => boolean
 }
 
 type Assignment = {
@@ -74,12 +74,20 @@ export function treeIds(root: TreeNode): Set<string> {
 
 /* Assignment */
 
+// Each include glob sits at the folder its literal leading segments name, so a file visits only the globs on its own
+// path instead of every glob of every component, which took half a second per run on a map of 500 components
+type GlobNode = {
+    children: Map<string, GlobNode>
+    globs: { component: number, isMatch: (filePath: string) => boolean }[]
+}
+
 function assignFiles(files: FileRef[], components: ComponentDef[]): Assignment {
     const compiled = listComponents(components).map(compileComponent)
+    const index = indexIncludes(compiled)
     const owned = new Map<ComponentDef, FileRef[]>()
     const unmapped: FileRef[] = []
     for (const file of files) {
-        const owner = findOwner(file.path, compiled)
+        const owner = findOwner(file.path, compiled, index)
         if (!owner) {
             unmapped.push(file)
             continue
@@ -92,17 +100,59 @@ function assignFiles(files: FileRef[], components: ComponentDef[]): Assignment {
 }
 
 function compileComponent(entry: ComponentEntry): CompiledComponent {
-    const included = entry.def.include.map((glob) => micromatch.matcher(glob, globOptions))
     const excluded = (entry.def.exclude ?? []).map((glob) => micromatch.matcher(glob, globOptions))
-    const matches = (filePath: string) => included.some((isMatch) => isMatch(filePath))
-        && !excluded.some((isMatch) => isMatch(filePath))
-    return { ...entry, matches }
+    return { ...entry, isExcluded: (filePath: string) => excluded.some((isMatch) => isMatch(filePath)) }
 }
 
-function findOwner(filePath: string, components: CompiledComponent[]): ComponentDef | undefined {
+// A path a glob matches always starts with these segments, so an empty answer means the glob can match anywhere
+export function globPrefix(glob: string): string {
+    const { base, negated } = micromatch.scan(glob, globOptions)
+    if (negated || base === '') return ''
+    // An escaped character ends the literal part, as Next.js route groups such as \(app\) do
+    const segments = base.replace(/\/+$/, '').split('/')
+    const escaped = segments.findIndex((segment) => segment.includes('\\'))
+    const literal = escaped === -1 ? segments : segments.slice(0, escaped)
+    return literal.every((segment) => segment !== '' && segment !== '.' && segment !== '..') ? literal.join('/') : ''
+}
+
+function indexIncludes(components: CompiledComponent[]): GlobNode {
+    const root: GlobNode = { children: new Map(), globs: [] }
+    components.forEach(({ def }, component) => {
+        for (const glob of def.include) {
+            const prefix = globPrefix(glob)
+            let node = root
+            for (const segment of prefix ? prefix.split('/') : []) {
+                let child = node.children.get(segment)
+                if (!child) {
+                    child = { children: new Map(), globs: [] }
+                    node.children.set(segment, child)
+                }
+                node = child
+            }
+            node.globs.push({ component, isMatch: micromatch.matcher(glob, globOptions) })
+        }
+    })
+    return root
+}
+
+// The deepest matching component, and at equal depth the first in document order
+function findOwner(filePath: string, components: CompiledComponent[], index: GlobNode): ComponentDef | undefined {
+    const included = new Set<number>()
+    let node: GlobNode | undefined = index
+    for (const segment of ['', ...filePath.split('/')]) {
+        node = segment === '' ? node : node?.children.get(segment)
+        if (!node) break
+        for (const { component, isMatch } of node.globs) if (!included.has(component) && isMatch(filePath)) included.add(component)
+    }
     let owner: CompiledComponent | undefined
-    for (const component of components) {
-        if ((!owner || component.depth > owner.depth) && component.matches(filePath)) owner = component
+    let ownerIndex = Infinity
+    for (const componentIndex of included) {
+        const component = components[componentIndex]
+        const isBetter = !owner || component.depth > owner.depth || (component.depth === owner.depth && componentIndex < ownerIndex)
+        if (isBetter && !component.isExcluded(filePath)) {
+            owner = component
+            ownerIndex = componentIndex
+        }
     }
     return owner?.def
 }
