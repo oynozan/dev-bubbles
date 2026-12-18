@@ -132,7 +132,9 @@ function parseSettings(text: string | undefined): Settings | undefined {
     }
 }
 
+// Does nothing when the CLI is missing, so a committed settings.json stays quiet on clones without Dev Bubbles
 function hookCommand(repoRoot: string, name: string): string {
     const cli = cliPath(repoRoot)
-    return `node "${path.isAbsolute(cli) ? cli : `$CLAUDE_PROJECT_DIR/${cli}`}" hook ${name}`
+    const file = `"${path.isAbsolute(cli) ? cli : `$CLAUDE_PROJECT_DIR/${cli}`}"`
+    return `[ -f ${file} ] && node ${file} hook ${name} || true`
 }

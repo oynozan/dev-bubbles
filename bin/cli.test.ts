@@ -25,7 +25,7 @@ function runCliIn(cwd: string, args: string[], input?: string) {
 }
 
 function hookCommand(event: string): string {
-    return `node "${cliFile}" hook ${event}`
+    return `[ -f "${cliFile}" ] && node "${cliFile}" hook ${event} || true`
 }
 
 const authAndBilling = {
@@ -161,6 +161,19 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
         expect(status).toBe(0)
         expect(stdout).toContain('warning')
         expect(fs.readFileSync(settingsPath, 'utf8')).toBe('{ "hooks": ')
+    })
+
+    it.skipIf(process.platform === 'win32')('the installed hooks do nothing on a clone where the CLI is missing', () => {
+        const freshRepo = makeRepo()
+        runCli('init', freshRepo)
+        const settings = JSON.parse(fs.readFileSync(path.join(freshRepo, '.claude', 'settings.json'), 'utf8'))
+        const missingCli = path.join(freshRepo, '.dev', 'dev-bubbles', 'dist', 'bin', 'cli.js')
+        for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop']) {
+            const command = settings.hooks[event][0].hooks[0].command.replaceAll(cliFile, missingCli)
+            expect(command).toContain(missingCli)
+            const result = spawnSync('sh', ['-c', command], { cwd: freshRepo, input: '{}', encoding: 'utf8' })
+            expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' })
+        }
     })
 
     it('validate passes on a fresh setup', () => {

@@ -46,6 +46,8 @@ The hooks that `init` installs in `.claude/settings.json`:
 - UserPromptSubmit reminds you to record the bug when the user's message reads like a problem report.
 - Stop blocks the end of your turn, once per turn, while the map is out of date: files that match no component, components with no files, invalid JSON or bad marks.
 
+Each hook command runs only when the CLI file exists, so the hooks stay quiet on a clone of the project where Dev Bubbles is not set up.
+
 ## The .dev/ folder
 
 | Path | Written by | Git |

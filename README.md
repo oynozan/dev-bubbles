@@ -64,6 +64,8 @@ flowchart LR
 | UserPromptSubmit | When your message reads like a problem report ("doesn't work", "broken", "error"), tells the agent to put the bug on the map before investigating |
 | Stop | While the map is out of date, such as files that match no component or invalid JSON, keeps the agent from ending its turn until it fixes the map, at most once per turn |
 
+Each hook first checks that the Dev Bubbles CLI is there and does nothing when it is not, so you can commit `.claude/settings.json` and teammates who have not set up Dev Bubbles never notice the hooks.
+
 ## What you see
 
 Bubbles are your components, sized by lines of code and labeled by the agent, never by file or folder names. Solid lines are imports and dashed lines are HTTP calls. Color is only used for bugs.
