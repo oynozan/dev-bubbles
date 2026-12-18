@@ -152,6 +152,24 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
         expect(claudeMd).not.toContain('old section')
     })
 
+    it('init keeps the indentation and key order of an existing settings.json', () => {
+        const freshRepo = makeRepo()
+        const settingsPath = path.join(freshRepo, '.claude', 'settings.json')
+        const userGroup = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo done' }] }
+        fs.mkdirSync(path.join(freshRepo, '.claude'))
+        fs.writeFileSync(settingsPath, `${JSON.stringify({ hooks: { PreToolUse: [userGroup] }, model: 'opus' }, null, 2)}\n`)
+        expect(runCli('init', freshRepo).status).toBe(0)
+        expect(fs.readFileSync(settingsPath, 'utf8')).toBe(`${JSON.stringify({
+            hooks: {
+                PreToolUse: [userGroup],
+                SessionStart: [{ hooks: [{ type: 'command', command: hookCommand('session') }] }],
+                UserPromptSubmit: [{ hooks: [{ type: 'command', command: hookCommand('prompt') }] }],
+                Stop: [{ hooks: [{ type: 'command', command: hookCommand('stop') }] }],
+            },
+            model: 'opus',
+        }, null, 2)}\n`)
+    })
+
     it('init leaves a settings.json that is not valid JSON untouched', () => {
         const freshRepo = makeRepo()
         const settingsPath = path.join(freshRepo, '.claude', 'settings.json')

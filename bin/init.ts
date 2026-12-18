@@ -120,16 +120,23 @@ function withHooks(repoRoot: string, current: string | undefined): string | unde
         })
         hooks[event] = [...groups, { hooks: [{ type: 'command', command: hookCommand(repoRoot, name) }] }]
     }
-    return formatJson({ ...settings, hooks })
+    return `${JSON.stringify({ ...settings, hooks }, null, indentOf(current))}\n`
 }
 
+// Checked against the schema but returned as parsed, since the zod output moves unknown keys after known ones
 function parseSettings(text: string | undefined): Settings | undefined {
     if (text === undefined) return {}
     try {
-        return settingsSchema.parse(JSON.parse(text.replace(/^﻿/, '')))
+        const value: unknown = JSON.parse(text.replace(/^\uFEFF/, ''))
+        return settingsSchema.safeParse(value).success ? value as Settings : undefined
     } catch {
         return undefined
     }
+}
+
+// The file's own indentation, so a project that formats settings.json its own way sees only the hook lines change
+function indentOf(text: string | undefined): string {
+    return text?.match(/^([ \t]+)"/m)?.[1] ?? '    '
 }
 
 // Does nothing when the CLI is missing, so a committed settings.json stays quiet on clones without Dev Bubbles
