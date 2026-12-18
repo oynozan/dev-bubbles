@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bugsFileSchema, layoutFileSchema, manifestSchema } from '../shared/schema.ts'
-import { readJsonFile } from './json-file.ts'
+import { readJsonFile, writeJsonFile } from './json-file.ts'
 
 let tempDir: string
 
@@ -124,5 +124,17 @@ describe('layout.json schema', () => {
         ['missing pins', { version: 1 }],
     ])('rejects %s', (_name, value) => {
         expect(layoutFileSchema.safeParse(value).success).toBe(false)
+    })
+})
+
+describe('writeJsonFile', () => {
+    // A leftover temp file holds bug text and shows up as an untracked file that git add -A would commit
+    it('removes its temp file when the write cannot finish', () => {
+        const dir = fs.mkdtempSync(path.join(tempDir, 'write-'))
+        const target = path.join(dir, 'bugs.json')
+        fs.mkdirSync(target)
+        fs.writeFileSync(path.join(target, 'keep.txt'), 'a directory is in the way')
+        expect(() => writeJsonFile(target, { version: 1, bugs: [] })).toThrow()
+        expect(fs.readdirSync(dir)).toEqual(['bugs.json'])
     })
 })

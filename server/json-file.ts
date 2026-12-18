@@ -34,8 +34,13 @@ export function formatJson(value: unknown): string {
 export function writeJsonFile(filePath: string, value: unknown): void {
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
     const tempPath = `${filePath}.${process.pid}.tmp`
-    fs.writeFileSync(tempPath, formatJson(value))
-    fs.renameSync(tempPath, filePath)
+    try {
+        fs.writeFileSync(tempPath, formatJson(value))
+        fs.renameSync(tempPath, filePath)
+    } catch (error) {
+        fs.rmSync(tempPath, { force: true })
+        throw error
+    }
 }
 
 function formatJsonPath(keys: readonly PropertyKey[]): string {
