@@ -1,6 +1,6 @@
 ---
 name: dev-bubbles
-description: Set up and keep current Dev Bubbles, a live bubble map of a git repo with agent-named components and live bug marks. Load on any request to set up, install or open it ("set up dev bubbles", "install dev bubbles", "show the code map"), when mapping code into components or adding, moving or deleting features, and on ANY report of something broken or wrong in a repo that has .dev/components.json, however casual ("this doesn't work", "X is broken", "why does Y fail"), before investigating.
+description: Set up and keep current Dev Bubbles, a live bubble map of a git repo with agent-named components and live bug marks. Load on any request to set up, install or open it ("set up dev bubbles", "install dev bubbles", "show the code map") and when mapping code into components. Also load it, but only where Dev Bubbles is set up (.dev/dev-bubbles/ exists or a dev-bubbles command is on the PATH), when adding, moving or deleting features and on ANY report of something broken or wrong, however casual ("this doesn't work", "X is broken", "why does Y fail"), before investigating.
 ---
 
 # Dev Bubbles
@@ -9,9 +9,17 @@ Dev Bubbles is a local web app that draws a git repo as live nested bubbles. Eve
 
 In this skill, `dev-bubbles` means `node .dev/dev-bubbles/dist/bin/cli.js` run from the project root, or the `dev-bubbles` command if it is on the PATH.
 
+## Where Dev Bubbles is not set up
+
+Dev Bubbles is set up on this machine when `.dev/dev-bubbles/dist/bin/cli.js` exists or a `dev-bubbles` command is on the PATH. A project can commit its map, commands and hooks for a whole team while only some developers set the tool up. Where it is not set up, follow these rules.
+
+- Never clone, install or set up Dev Bubbles on your own. Run the setup procedure only when the user asks for it.
+- Skip the `bug` commands, `up`, `summary` and `validate` without mentioning them, and investigate bug reports as usual.
+- Still edit `.dev/components.json` by hand when you add, move or delete features and the project asks you to keep the map current, following the format below. The project's CLAUDE.md may name its own check for the map.
+
 ## Setup procedure
 
-Run this when the user asks to set up Dev Bubbles, or when `.dev/dev-bubbles/` is missing and no `dev-bubbles` command is on the PATH. It needs Node.js 22.12 or newer and git, and runs from the root of the project's git repo.
+Run this only when the user asks to set up Dev Bubbles. When the project's CLAUDE.md names its own Dev Bubbles setup command, run that instead of these steps. It needs Node.js 22.12 or newer and git, and runs from the root of the project's git repo.
 
 1. `git clone https://github.com/oynozan/dev-bubbles.git .dev/dev-bubbles`. If the clone already exists, run `git -C .dev/dev-bubbles pull` instead.
 2. `npm install --prefix .dev/dev-bubbles`. This also builds `dist/` and takes about a minute.
@@ -42,9 +50,9 @@ Every `bug` command validates, sets `updatedAt` and writes `bugs.json` atomicall
 
 The hooks that `init` installs in `.claude/settings.json`:
 
-- SessionStart starts the map server if it is not running and gives you the map URL and the standing rules.
+- SessionStart starts the map server if it is not running and gives you the map URL and the standing rules. It also records the problems the map already has, such as untracked files of the user's own, and lists them for you.
 - UserPromptSubmit reminds you to record the bug when the user's message reads like a problem report.
-- Stop blocks the end of your turn, once per turn, while the map is out of date: files that match no component, components with no files, invalid JSON or bad marks.
+- Stop blocks the end of your turn, once per turn, while the map has problems that were not there when the session started, such as files that match no component, components with no files, invalid JSON or bad marks. The problems recorded at session start never block.
 
 Each hook command runs only when the CLI file exists, so the hooks stay quiet on a clone of the project where Dev Bubbles is not set up.
 
@@ -182,13 +190,13 @@ Pinned positions in parent-local coordinates, keyed by node id: a component id, 
 
 ## Bug procedure
 
-Follow this whenever a message from the user reports something broken or behaving wrong in a repo that has `.dev/components.json`, however casual ("this part doesn't work", "the export is broken", "why does login fail") and even in the middle of another task. No `/bug` is needed. The user watches the investigation live: striped red bubbles are suspects, solid red is the confirmed cause. Each step is one command that shows up on the map at once, so run them as you go, never all at the end.
+Follow this whenever a message from the user reports something broken or behaving wrong in a repo where Dev Bubbles is set up, however casual ("this part doesn't work", "the export is broken", "why does login fail") and even in the middle of another task. No `/bug` is needed. Where it is not set up, investigate as usual and skip these commands. The user watches the investigation live: striped red bubbles are suspects, solid red is the confirmed cause. Each step is one command that shows up on the map at once, so run them as you go, never all at the end. Put the text of a title or reason in single quotes and write a single quote inside it as `'\''`, since the shell still expands `$(...)` and backticks inside double quotes.
 
 1. Run `dev-bubbles bug list`. If an open bug already describes this symptom, keep working on its id instead of opening a new one.
-2. Run `dev-bubbles bug open "<symptom in the user's words>"` and note the id it prints.
-3. Before reading any code, pick the likely components from `.dev/components.json` (or `dev-bubbles summary .`) and run `dev-bubbles bug mark <id> <component> suspected "<reason>"` for each. Tell the user the suspects are now striped red on the map.
+2. Run `dev-bubbles bug open '<symptom as the user put it>'` and note the id it prints.
+3. Before reading any code, pick the likely components from `.dev/components.json` (or `dev-bubbles summary .`) and run `dev-bubbles bug mark <id> <component> suspected '<reason>'` for each. Tell the user the suspects are now striped red on the map.
 4. While you investigate, narrow the marks: mark the sub-component or file that holds the problem, add suspects you discover, and run `dev-bubbles bug clear <id> <target>` for each suspect you rule out.
-5. When you find the root cause, run `dev-bubbles bug mark <id> <target> confirmed "<cause>"` on the deepest matching component or the exact file, and clear the suspects that turned out uninvolved.
+5. When you find the root cause, run `dev-bubbles bug mark <id> <target> confirmed '<cause>'` on the deepest matching component or the exact file, and clear the suspects that turned out uninvolved.
 6. After the fix is in and verified, run `dev-bubbles bug fix <id>`. Leave the marks as they are.
 
 - Touch only the bug you are working on. Other open bugs keep their marks.
@@ -197,7 +205,7 @@ Follow this whenever a message from the user reports something broken or behavin
 
 ## Map procedure
 
-1. If Dev Bubbles is not installed, run the setup procedure instead, which comes back here. If only `.dev/components.json` is missing, run `dev-bubbles init .`.
+1. If Dev Bubbles is not set up, ask the user whether to set it up, and run the setup procedure only once they agree. It comes back here. If they decline, write `.dev/components.json` by hand with the rules above and skip the `summary` and `validate` steps. If only `.dev/components.json` is missing, run `dev-bubbles init .`.
 2. Run `dev-bubbles summary .`. Read the tree, the cross-directory imports, the unmatched HTTP calls and the code the detector cannot read.
 3. Open entry points (package.json scripts, server or app bootstrap, route registration, top-level pages) and other key files only where a folder's purpose is unclear. Do not read every file.
 4. Write `.dev/components.json` following the rules above:
@@ -219,6 +227,6 @@ When `components.json` already has components:
 
 ## Keep the map current
 
-Whenever you add, move or delete files or features, update `.dev/components.json` in the same turn: a new component for a new feature, or wider globs on an existing one. Then run `dev-bubbles validate .`. The Stop hook blocks the end of your turn while files are unmapped. Never rename ids.
+Whenever you add, move or delete files or features, update `.dev/components.json` in the same turn: a new component for a new feature, or wider globs on an existing one. Then run `dev-bubbles validate .`, or skip it where Dev Bubbles is not set up. The Stop hook blocks the end of your turn while files you added in this session are unmapped. Never rename ids.
 
 Update the lines in the same turn as the bubbles. Whenever code you write adds, moves or removes a connection the detector cannot see (see `edges` above), add, re-point or delete the matching edge. A new component with no lines to the rest of the map usually means a missing edge. Also re-point edges when you split a component, so that they end on its new children.

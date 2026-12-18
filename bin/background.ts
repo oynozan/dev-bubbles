@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import { findGitPath } from '../server/inventory.ts'
 import { configDir, readJsonFile, writeJsonFile } from '../server/json-file.ts'
 
 type ServerInfo = z.infer<typeof serverFileSchema>
@@ -11,6 +12,8 @@ const serverFileSchema = z.object({ pid: z.number().int().positive(), url: z.str
 const answerTimeoutMs = 1000
 const startTimeoutMs = 10_000
 const pollMs = 200
+// Past the longest a holder can wait for its server, so a reused pid cannot keep a dead lock alive
+const lockStaleMs = startTimeoutMs + 5000
 
 export function serverLogPath(repoRoot: string): string {
     return path.join(repoRoot, configDir, 'server.log')
@@ -40,9 +43,52 @@ async function findRunningServer(repoRoot: string): Promise<ServerInfo | undefin
     return server && isAlive(server.pid) && await answers(server.url) ? server : undefined
 }
 
+// Two sessions starting together would each spawn a server, and the one that loses server.json would run on unseen
 export async function startBackgroundServer(repoRoot: string): Promise<string> {
     const running = await findRunningServer(repoRoot)
     if (running) return running.url
+    // In the git dir, so the lock is per worktree and needs no gitignore entry
+    const lockPath = await findGitPath(repoRoot, 'dev-bubbles/server.lock').catch(() => undefined)
+    const deadline = Date.now() + startTimeoutMs
+    let lock = lockPath ? takeLock(lockPath) : 'unavailable'
+    while (lock === 'busy') {
+        await delay(pollMs)
+        const server = await findRunningServer(repoRoot)
+        if (server) return server.url
+        if (Date.now() > deadline) throw new Error(`Another process is starting the Dev Bubbles server, see ${serverLogPath(repoRoot)}`)
+        lock = takeLock(lockPath!)
+    }
+    try {
+        // The holder before us may have started it while this waited
+        const server = await findRunningServer(repoRoot)
+        return server ? server.url : await spawnServer(repoRoot)
+    } finally {
+        if (lock === 'held') fs.rmSync(lockPath!, { force: true })
+    }
+}
+
+// Exclusive create, so only one process at a time spawns. A lock whose holder died is taken over, and a git dir
+// that cannot hold a lock leaves the start unlocked as before.
+function takeLock(lockPath: string): 'held' | 'busy' | 'unavailable' {
+    try {
+        fs.mkdirSync(path.dirname(lockPath), { recursive: true })
+        fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx' })
+        return 'held'
+    } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) return 'unavailable'
+    }
+    try {
+        // An empty file is a lock still being written, so only a dead holder or a lock past its time is stale
+        const holder = Number(fs.readFileSync(lockPath, 'utf8').trim())
+        const age = Date.now() - fs.statSync(lockPath).mtimeMs
+        if (age >= lockStaleMs || (Number.isInteger(holder) && holder > 0 && !isAlive(holder))) fs.rmSync(lockPath, { force: true })
+    } catch {
+        // Released between the create and the read, the next try takes it
+    }
+    return 'busy'
+}
+
+async function spawnServer(repoRoot: string): Promise<string> {
     fs.rmSync(serverFilePath(repoRoot), { force: true })
     fs.mkdirSync(path.join(repoRoot, configDir), { recursive: true })
     const log = fs.openSync(serverLogPath(repoRoot), 'a')

@@ -3,7 +3,7 @@ description: Group this repo into named components on the Dev Bubbles map
 argument-hint: "[optional focus, e.g. split the API by service]"
 ---
 
-Map this repository into components for Dev Bubbles. Load the dev-bubbles skill (or read `.claude/skills/dev-bubbles/SKILL.md`) and follow its **Map procedure** and the `components.json` rules. In short:
+Map this repository into components for Dev Bubbles. Load the dev-bubbles skill (or read `.claude/skills/dev-bubbles/SKILL.md`) and follow its **Map procedure** and the `components.json` rules. If `{{cliFile}}` does not exist, Dev Bubbles is not set up on this machine, so start with step 1 of that procedure, which asks the user before setting anything up. In short:
 
 1. Run `{{cli}} summary`.
 2. Open entry points and key files only as needed.

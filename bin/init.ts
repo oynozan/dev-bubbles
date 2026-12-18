@@ -21,7 +21,7 @@ const settingsSchema = z.looseObject({
 export function init(repoRoot: string): void {
     const packageRoot = findPackageRoot(import.meta.dirname)
     const cli = cliCommand(repoRoot)
-    const fillCli = (text: string) => text.replaceAll('{{cli}}', cli)
+    const fillCli = (text: string) => text.replaceAll('{{cli}}', cli).replaceAll('{{cliFile}}', cliPath(repoRoot))
     console.log(`Setting up Dev Bubbles in ${repoRoot}`)
     createFileOnce(repoRoot, path.join(configDir, 'components.json'), formatJson({ version: 1, components: [] }))
     createFileOnce(repoRoot, path.join(configDir, 'bugs.json'), formatJson({ version: 1, bugs: [] }))
