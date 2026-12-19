@@ -21,7 +21,7 @@ export const bugUsage = `Bug commands, run in the repo or with --repo:
     bug list                                                   List the open bugs and their marks
 
     --text-file <path>   Read the title of bug open or the reason of bug mark from a file, or stdin for -,
-                         so the text never passes through the shell. ${bugTextFile} is removed once read.
+                         so the text never passes through the shell. ${bugTextFile} is removed once the command succeeds.
     Put -- before the arguments, so a title, reason or file name that starts with - stays an argument.`
 
 export async function runBugCommand(repoRoot: string, args: string[], textFile?: string): Promise<string> {
@@ -32,22 +32,27 @@ export async function runBugCommand(repoRoot: string, args: string[], textFile?:
     if (textFile !== undefined && rest.length > wordCount && (action === 'open' || action === 'mark')) {
         throw new Error(`Give the ${action === 'open' ? 'title' : 'reason'} either in --text-file or as words, not both`)
     }
-    const text = () => textFile === undefined ? rest.slice(wordCount).join(' ').trim() : readBugText(repoRoot, textFile)
+    const text = (): BugText => textFile === undefined
+        ? { text: rest.slice(wordCount).join(' ').trim(), done: () => {} }
+        : readBugText(repoRoot, textFile)
     if (action === 'list' && rest.length === 0) return describeOpenBugs(bugsFile.bugs)
     if (action === 'open' && (textFile !== undefined || rest.length > 0)) {
         const title = text()
-        if (!title) throw new Error(bugUsage)
+        if (!title.text) throw new Error(bugUsage)
         const id = nextBugId(bugsFile.bugs)
-        saveBug(filePath, bugsFile, { id, title, status: 'open', marks: [] })
+        saveBug(filePath, bugsFile, { id, title: title.text, status: 'open', marks: [] })
+        title.done()
         return id
     }
     if (action === 'mark' && rest.length >= 3 && isMarkState(rest[2])) {
         const [id, target, state] = rest
         const bug = findBug(bugsFile, id)
+        const resolved = await resolveTarget(repoRoot, target)
         const reason = text()
-        const mark: Mark = { ...await resolveTarget(repoRoot, target), state, ...(reason ? { reason } : {}) }
+        const mark: Mark = { ...resolved, state, ...(reason.text ? { reason: reason.text } : {}) }
         const index = bug.marks.findIndex((existing) => markNodeId(existing) === markNodeId(mark))
         saveBug(filePath, bugsFile, { ...bug, marks: index === -1 ? [...bug.marks, mark] : bug.marks.with(index, mark) })
+        reason.done()
         return `Marked ${describeTarget(mark)} as ${state} on ${id}`
     }
     if (action === 'clear' && rest.length === 2) {
@@ -67,9 +72,13 @@ export async function runBugCommand(repoRoot: string, args: string[], textFile?:
     throw new Error(bugUsage)
 }
 
-// Read and removed in one go, so each command takes the text written for it and the next one starts fresh
-function readBugText(repoRoot: string, textFile: string): string {
+type BugText = { text: string, done: () => void }
+
+// done() removes the repo's text file once the command has succeeded, so the next one starts fresh
+// and a refused command can be retried with the same text
+function readBugText(repoRoot: string, textFile: string): BugText {
     let text: string
+    let done = () => {}
     if (textFile === '-') {
         text = fs.readFileSync(0, 'utf8')
     } else {
@@ -82,11 +91,11 @@ function readBugText(repoRoot: string, textFile: string): string {
             }
             throw error
         }
-        if (fs.realpathSync(textPath) === path.join(fs.realpathSync(repoRoot), bugTextFile)) fs.rmSync(textPath, { force: true })
+        if (fs.realpathSync(textPath) === path.join(fs.realpathSync(repoRoot), bugTextFile)) done = () => fs.rmSync(textPath, { force: true })
     }
     const oneLine = text.replace(/\s+/g, ' ').trim()
     if (!oneLine) throw new Error(`${textFile} has no text`)
-    return oneLine
+    return { text: oneLine, done }
 }
 
 export function readBugsFile(filePath: string): BugsFile {

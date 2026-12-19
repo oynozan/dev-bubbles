@@ -127,7 +127,15 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
         expect(skillSection(skill, 'Where Dev Bubbles is not set up')).toContain('Never clone, install or set up Dev Bubbles on your own')
         expect(skillSection(skill, 'Map procedure')).toContain('ask the user whether to set it up')
         expect(skillSection(skill, 'Bug procedure')).toContain('Where it is not set up, investigate as usual')
-        expect(skillSection(skill, 'Keep the map current')).toContain('skip it where Dev Bubbles is not set up')
+        // A teammate without the tool would otherwise page through a large map by hand
+        expect(skillSection(skill, 'Keep the map current')).toMatch(/^\nWhere Dev Bubbles is set up, /m)
+        expect(skillSection(skill, 'Where Dev Bubbles is not set up')).toContain('- Leave `.dev/components.json` alone')
+        expect(skillSection(skill, 'Where Dev Bubbles is not set up')).toContain('A project rule that says to leave the map alone always wins')
+        expect(skillSection(skill, 'Where Dev Bubbles is not set up')).not.toContain('Still edit')
+        expect(claudeMd).toContain('leave `.dev/components.json` alone unless the user asks')
+        const upkeep = claudeMd.split('\n').filter((line) => /^- .*`\.dev\/components\.json`/.test(line))
+        expect(upkeep.length).toBeGreaterThan(1)
+        for (const line of upkeep) expect(line).toMatch(/^- Where Dev Bubbles is set up, /)
         expect(claudeMd).toContain(`set up on this machine only when \`${cliFile}\` exists`)
         expect(claudeMd).toContain('never clone or install Dev Bubbles unless the user asks')
         expect(bugCommand).toContain(`If \`${cliFile}\` does not exist`)
@@ -148,7 +156,7 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
         const mapCommand = read('.claude/commands/map.md')
         for (const text of [skill, read('CLAUDE.md'), bugCommand]) {
             expectSafeBugCommands(text)
-            expect(text).toContain('components --find <word>')
+            expect(text).toContain("components --find '<words>'")
             expect(text).not.toContain('Read `.dev/components.json`')
         }
         for (const text of [mapCommand, skillSection(skill, 'Map procedure'), read('CLAUDE.md')]) {
@@ -445,7 +453,7 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
             expect(lines.length).toBeLessThanOrEqual(201)
             expect(lines[0]).toBe('area0, Area 0: 1')
             expect(lines).not.toContain('  area0.part, Part 0: 1')
-            expect(lines.at(-1)).toContain('--find <words>')
+            expect(lines.at(-1)).toContain("--find '<words>'")
         })
 
         it('summary keeps the directory tree and the component list to what fits', () => {
@@ -458,7 +466,7 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
             expect(directories).toContain('deeper folders are left out')
             const components = stdout.slice(stdout.indexOf('Components (id, label: files):'), stdout.indexOf('Components with both'))
             expect(components.trim().split('\n').length).toBeLessThanOrEqual(202)
-            expect(components).toContain('components --find <words>')
+            expect(components).toContain("components --find '<words>'")
         })
     })
 
@@ -595,6 +603,28 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
             expect(fs.existsSync(notePath)).toBe(false)
         })
 
+        it('mark keeps the file when it refuses the target or the state, so the retry still has the reason', () => {
+            const textRepoDir = textRepo()
+            writeNote(textRepoDir, 'Login fails')
+            runCliIn(textRepoDir, ['bug', 'open', '--text-file', '.dev/bug-text.txt'])
+            const notePath = writeNote(textRepoDir, 'handles the login form')
+            const markWith = (target: string, state = 'suspected') =>
+                runCliIn(textRepoDir, ['bug', 'mark', '--text-file', '.dev/bug-text.txt', '--', 'b1', target, state])
+            const refused = markWith('auht')
+            expect(refused.status).toBe(1)
+            expect(refused.stderr).toContain('Close component ids: auth')
+            expect(fs.existsSync(notePath)).toBe(true)
+            expect(markWith('src/auth/missing.ts').status).toBe(1)
+            expect(markWith('auth', 'maybe').status).toBe(1)
+            expect(runCliIn(textRepoDir, ['bug', 'mark', '--text-file', '.dev/bug-text.txt', '--', 'b9', 'auth', 'suspected']).status).toBe(1)
+            expect(fs.existsSync(notePath)).toBe(true)
+            expect(markWith('auth')).toMatchObject({ status: 0, stdout: 'Marked auth as suspected on b1\n' })
+            expect(readConfig('bugs.json', textRepoDir).bugs[0].marks).toEqual([
+                { component: 'auth', state: 'suspected', reason: 'handles the login form' },
+            ])
+            expect(fs.existsSync(notePath)).toBe(false)
+        })
+
         it('reads the text from stdin with --text-file -', () => {
             const textRepoDir = textRepo()
             const { status, stdout } = runCliIn(textRepoDir, ['bug', 'open', '--text-file', '-'], nasty)
@@ -662,7 +692,8 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
             const { stdout } = hook('prompt', { prompt: 'login is broken' })
             expectSafeBugCommands(stdout)
             expect(stdout).toContain(`write a single quote inside it as '\\''`)
-            expect(stdout).toContain('components --find <word>')
+            expect(stdout).toContain("components --find '<words>'")
+            expect(stdout).toContain('Put each target and search word in single quotes')
         })
 
         it.each(['add a dark mode toggle', 'rename the billing page', 'explain how sessions work'])(
@@ -950,6 +981,9 @@ function expectSafeBugCommands(text: string): void {
     const commands = text.match(/`[^`\n]*\bbug (?:mark|clear)\b[^`\n]*`/g) ?? []
     expect(commands.length).toBeGreaterThan(1)
     for (const command of commands) expect(command).not.toMatch(/(^|[^'])<(target|component|component or file)>/)
+    // Search words come from the symptom and can hold spaces, brackets and parentheses
+    expect(text).not.toMatch(/--find (?!'<words>')/)
+    expect(text).toContain("components --find '<words>'")
 }
 
 function runCliAsync(...args: string[]): Promise<{ status: number | null, stdout: string }> {

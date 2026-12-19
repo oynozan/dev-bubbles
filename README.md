@@ -112,7 +112,7 @@ dev-bubbles <command> [repo] [options]
 | `down` | Stop the background server |
 | `init` | Set up a project: `.dev/` files, gitignore entries, the `/map` and `/bug` commands, the skill, the `CLAUDE.md` section and the hooks. Safe to re-run. `--check` only lists the files it would change |
 | `summary` | Print the repo overview the agent maps from, including unmapped files and unmatched HTTP calls |
-| `components` | List component ids, labels and file counts. `--find <words>` keeps the matching ones and `--depth <n>` cuts the tree |
+| `components` | List component ids, labels and file counts. `--find '<words>'` keeps the matching ones and `--depth <n>` cuts the tree |
 | `validate` | Check `components.json` and `bugs.json` and print each error with its JSON path |
 | `bug open <title>` | Open a bug and print its id |
 | `bug mark <id> <target> <suspected\|confirmed> [reason]` | Mark a component id or a file path |
@@ -120,7 +120,7 @@ dev-bubbles <command> [repo] [options]
 | `bug fix <id>` | Close the bug, which clears its marks |
 | `bug list` | Print the open bugs and their marks |
 
-Options: `--repo <path>`, `--port <n>`, `--open`, `--tracked-only` (leave out files git does not track), `--text-file <path>` (read the title of `bug open` or the reason of `bug mark` from a file, `-` for stdin, so the text never passes through a shell), `-h`. Put `--` before bug arguments that may start with a dash. The agent writes its bug text to `.dev/bug-text.txt`, which the command removes once read. The server only listens on `127.0.0.1`.
+Options: `--repo <path>`, `--port <n>`, `--open`, `--tracked-only` (leave out files git does not track), `--text-file <path>` (read the title of `bug open` or the reason of `bug mark` from a file, `-` for stdin, so the text never passes through a shell), `-h`. Put `--` before bug arguments that may start with a dash. The agent writes its bug text to `.dev/bug-text.txt`, which the command removes once it succeeds, so a refused command can be run again as it is. The server only listens on `127.0.0.1`.
 
 ### The .dev/ folder
 
@@ -129,7 +129,7 @@ Options: `--repo <path>`, `--port <n>`, `--open`, `--tracked-only` (leave out fi
 | `components.json` | The agent's component map | yes |
 | `dev-bubbles/` | The Dev Bubbles clone | no |
 | `bugs.json` | Open and fixed bugs with their marks | no |
-| `bug-text.txt` | The text for the next `bug` command, removed once read | no |
+| `bug-text.txt` | The text for the next `bug` command, removed once that command succeeds | no |
 | `layout.json` | Bubbles you pinned by dragging | no |
 | `server.json`, `server.log` | The running server's pid, URL and log | no |
 
