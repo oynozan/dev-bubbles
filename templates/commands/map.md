@@ -13,7 +13,7 @@ Map this repository into components for Dev Bubbles. Load the dev-bubbles skill 
    - avoid a component with both own files and sub-components, since its own files show as an extra leaf with its name, and give those files a child of their own
    - dot-path ids under the parent, every source file covered, `ignore` for lockfiles and generated noise, `edges` for every connection the map cannot detect: imports in the code the summary says it cannot read, and the unmatched HTTP calls
    - if components already exist, keep every existing id and only add, regroup or relabel
-4. Run `{{cli}} validate` and fix what it reports until it prints OK. A file of the user's own that will not be committed, such as a scratch note, stays unmapped and never goes into `components.json`.
+4. Run `{{cli}} validate` and fix what it reports. Repeat until the only problems left are files of the user's own that will not be committed, such as a scratch note. Those stay unmapped and never go into `components.json`. Once the files you added are staged, `{{cli}} validate --tracked-only` leaves the untracked ones out and prints OK when the map is clean.
 5. Run `{{cli}} summary` again and move the own files of every component it lists with both sub-components and own files into a child, then validate again.
 
 Extra instructions from the user, if any: $ARGUMENTS

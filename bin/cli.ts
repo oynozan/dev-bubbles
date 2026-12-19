@@ -47,7 +47,7 @@ Options:
     --open          Open the map in the browser (up)
     --check         List the files init would change and exit 1 if there are any, without writing (init)
     --tracked-only  Leave out files git does not track (serve, summary, components, validate)
-    --find <words>  List only the components whose id or label holds one of the words, quoted as one argument
+    --find <word>   List only the components whose id or label holds the word, so search once per word
                     (components)
     --depth <n>     List the components down to this level, 0 is the top (components)
     -h, --help      Show this help`
@@ -193,7 +193,7 @@ function listComponentLines(manifestResult: JsonFileResult<Manifest>, root: Tree
         const node = nodes.get(def.id)
         return { def, depth, line: `${def.id}, ${def.label}: ${node ? fileRefs(node).length : 0}` }
     })
-    const narrow = "narrow it with components --find '<words>' or components --depth <n>"
+    const narrow = "narrow it with components --find '<word>' or components --depth <n>"
     if (filter.find !== undefined) {
         const words = filter.find.toLowerCase().split(/\s+/).filter(Boolean)
         const found = entries.filter(({ def }) => words.some((word) => `${def.id} ${def.label}`.toLowerCase().includes(word)))

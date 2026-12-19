@@ -6,7 +6,7 @@ Where it is set up, the user watches the map. `{{cli}} up` prints its URL and st
 
 - Record every problem report the moment it comes in, however casual ("this part doesn't work"), before you investigate. The user watches the marks live. Never put the user's words or your reasons in a command line, because the shell and the project's guards read it. Write the text to `.dev/bug-text.txt` with your file-writing tool, and the next bug command reads it and removes it on success. Put each target and search word in single quotes and write a single quote inside it as `'\''`.
     1. Write the symptom as the user put it to `.dev/bug-text.txt`, then `{{cli}} bug open --text-file .dev/bug-text.txt` prints the bug id (`bug list` shows the open ones, so reuse a match)
-    2. For each likely component, write why to `.dev/bug-text.txt`, then run `{{cli}} bug mark --text-file .dev/bug-text.txt -- <id> '<component>' suspected`. `{{cli}} components --find '<words>'` lists the component ids that match a word or two from the symptom, so never read the whole `.dev/components.json`
+    2. For each likely component, write why to `.dev/bug-text.txt`, then run `{{cli}} bug mark --text-file .dev/bug-text.txt -- <id> '<component>' suspected`. `{{cli}} components --find '<word>'` lists the component ids that match a word from the symptom. Run it once per word, never with a phrase, and never read the whole `.dev/components.json`
     3. Narrow the marks as you investigate, `{{cli}} bug clear -- <id> '<target>'` drops a ruled-out suspect
     4. Write the root cause to `.dev/bug-text.txt`, then run `{{cli}} bug mark --text-file .dev/bug-text.txt -- <id> '<component or file>' confirmed`
     5. `{{cli}} bug fix <id>` after the fix

@@ -112,7 +112,7 @@ dev-bubbles <command> [repo] [options]
 | `down` | Stop the background server |
 | `init` | Set up a project: `.dev/` files, gitignore entries, the `/map` and `/bug` commands, the skill, the `CLAUDE.md` section and the hooks. Safe to re-run. `--check` only lists the files it would change |
 | `summary` | Print the repo overview the agent maps from, including unmapped files and unmatched HTTP calls |
-| `components` | List component ids, labels and file counts. `--find '<words>'` keeps the matching ones and `--depth <n>` cuts the tree |
+| `components` | List component ids, labels and file counts. `--find '<word>'` keeps the ones that match the word, once per word, and `--depth <n>` cuts the tree |
 | `validate` | Check `components.json` and `bugs.json` and print each error with its JSON path |
 | `bug open <title>` | Open a bug and print its id |
 | `bug mark <id> <target> <suspected\|confirmed> [reason]` | Mark a component id or a file path |

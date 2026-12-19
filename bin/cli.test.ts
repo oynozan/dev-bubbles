@@ -156,13 +156,56 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
         const mapCommand = read('.claude/commands/map.md')
         for (const text of [skill, read('CLAUDE.md'), bugCommand]) {
             expectSafeBugCommands(text)
-            expect(text).toContain("components --find '<words>'")
+            expect(text).toContain("components --find '<word>'")
             expect(text).not.toContain('Read `.dev/components.json`')
         }
         for (const text of [mapCommand, skillSection(skill, 'Map procedure'), read('CLAUDE.md')]) {
             expect(text).toContain('never by rewriting the whole file')
         }
         expect(skillSection(skill, 'Bug procedure')).not.toContain('Editing `.dev/bugs.json` by hand still works')
+    })
+
+    // A project's command guards read a phrase such as git push in one argument as the command itself
+    it('documents every component search with one word per command', () => {
+        const freshRepo = makeRepo()
+        runCli('init', freshRepo)
+        const read = (file: string) => fs.readFileSync(path.join(freshRepo, file), 'utf8')
+        const source = (file: string) => fs.readFileSync(path.join(packageRoot, file), 'utf8')
+        const installed = {
+            skill: read('.claude/skills/dev-bubbles/SKILL.md'),
+            claudeMd: read('CLAUDE.md'),
+            bugCommand: read('.claude/commands/bug.md'),
+            prompt: runCliIn(freshRepo, ['hook', 'prompt'], JSON.stringify({ prompt: 'login is broken' })).stdout,
+        }
+        const texts = { ...installed, hooks: source('bin/hooks.ts'), cli: source('bin/cli.ts'), readme: source('README.md') }
+        for (const [name, text] of Object.entries(texts)) {
+            expect({ name, phrases: text.match(/<words>|one of the words|as one argument/g) ?? [] }).toEqual({ name, phrases: [] })
+        }
+        for (const [name, text] of Object.entries(installed)) {
+            expect({ name, once: /components --find '<word>'[^\n]*once per word/.test(text) }).toEqual({ name, once: true })
+        }
+    })
+
+    // Plain validate lists untracked files too, so a scratch note of the user's would keep it from ever printing OK
+    it('init installs map steps that a user\'s untracked scratch file cannot keep from ending', () => {
+        const freshRepo = makeRepo()
+        runCli('init', freshRepo)
+        const read = (file: string) => fs.readFileSync(path.join(freshRepo, file), 'utf8')
+        for (const text of [read('.claude/commands/map.md'), skillSection(read('.claude/skills/dev-bubbles/SKILL.md'), 'Map procedure')]) {
+            expect(text.split('\n').filter((line) => /\bprints OK\b/.test(line) && !line.includes('validate --tracked-only'))).toEqual([])
+            expect(text).toContain('validate --tracked-only')
+        }
+        writeConfig('components.json', { version: 1, components: [{ id: 'app', label: 'App', include: ['**'], exclude: ['extra/**'] }] }, freshRepo)
+        fs.mkdirSync(path.join(freshRepo, 'extra'))
+        fs.writeFileSync(path.join(freshRepo, 'extra', 'scratch.md'), 'my own notes\n')
+        expect(runCli('validate', freshRepo).status).toBe(1)
+        expect(runCli('validate', freshRepo, '--tracked-only')).toMatchObject({ status: 0, stdout: 'OK\n' })
+        fs.writeFileSync(path.join(freshRepo, 'extra', 'added.ts'), 'export {}\n')
+        spawnSync('git', ['add', 'extra/added.ts'], { cwd: freshRepo })
+        const { status, stderr, stdout } = runCli('validate', freshRepo, '--tracked-only')
+        expect(status).toBe(1)
+        expect(stdout + stderr).toContain('extra/added.ts matches no component')
+        expect(stdout + stderr).not.toContain('scratch.md')
     })
 
     it('init never overwrites the config files and adds its CLAUDE.md section once', () => {
@@ -453,7 +496,7 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
             expect(lines.length).toBeLessThanOrEqual(201)
             expect(lines[0]).toBe('area0, Area 0: 1')
             expect(lines).not.toContain('  area0.part, Part 0: 1')
-            expect(lines.at(-1)).toContain("--find '<words>'")
+            expect(lines.at(-1)).toContain("--find '<word>'")
         })
 
         it('summary keeps the directory tree and the component list to what fits', () => {
@@ -466,7 +509,7 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
             expect(directories).toContain('deeper folders are left out')
             const components = stdout.slice(stdout.indexOf('Components (id, label: files):'), stdout.indexOf('Components with both'))
             expect(components.trim().split('\n').length).toBeLessThanOrEqual(202)
-            expect(components).toContain("components --find '<words>'")
+            expect(components).toContain("components --find '<word>'")
         })
     })
 
@@ -692,7 +735,7 @@ describe('dev-bubbles CLI', { timeout: 30_000 }, () => {
             const { stdout } = hook('prompt', { prompt: 'login is broken' })
             expectSafeBugCommands(stdout)
             expect(stdout).toContain(`write a single quote inside it as '\\''`)
-            expect(stdout).toContain("components --find '<words>'")
+            expect(stdout).toContain("components --find '<word>'")
             expect(stdout).toContain('Put each target and search word in single quotes')
         })
 
@@ -981,9 +1024,9 @@ function expectSafeBugCommands(text: string): void {
     const commands = text.match(/`[^`\n]*\bbug (?:mark|clear)\b[^`\n]*`/g) ?? []
     expect(commands.length).toBeGreaterThan(1)
     for (const command of commands) expect(command).not.toMatch(/(^|[^'])<(target|component|component or file)>/)
-    // Search words come from the symptom and can hold spaces, brackets and parentheses
-    expect(text).not.toMatch(/--find (?!'<words>')/)
-    expect(text).toContain("components --find '<words>'")
+    // A search word comes from the symptom and can hold brackets and parentheses, and a phrase would trip a project's guards
+    expect(text).not.toMatch(/--find (?!'<word>')/)
+    expect(text).toContain("components --find '<word>'")
 }
 
 function runCliAsync(...args: string[]): Promise<{ status: number | null, stdout: string }> {

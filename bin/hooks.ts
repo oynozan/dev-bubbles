@@ -81,7 +81,7 @@ async function describeSession(repoRoot: string, sessionId: string | undefined):
     return [
         `Dev Bubbles: the user is watching a live bubble map of this repo at ${url}.`,
         `Record every bug report at once, however casual ("this part doesn't work"), before investigating. ${textRule} Then \`${cli} bug open --text-file ${bugTextFile}\` prints an id, and \`${cli} bug mark --text-file ${bugTextFile} -- <id> '<component>' suspected\` marks each likely component. Narrow the marks as you go, mark the root cause confirmed and run \`bug fix <id>\` after the fix. \`bug list\` shows the open bugs.`,
-        `When you add files, features or connections, update ${configDir}/components.json in the same turn with small edits and run \`${cli} validate\`. \`${cli} components --find '<words>'\` lists component ids. Lines beyond JS/TS imports and literal fetch paths exist only in its "edges".`,
+        `When you add files, features or connections, update ${configDir}/components.json in the same turn with small edits and run \`${cli} validate\`. \`${cli} components --find '<word>'\` lists the component ids that match one word. Lines beyond JS/TS imports and literal fetch paths exist only in its "edges".`,
         ...(isUnmapped ? ['This repo is not mapped yet. Offer to map it with the map procedure of the dev-bubbles skill, or /map.'] : []),
         ...(errors?.length && !isUnmapped ? describeOldErrors(errors) : []),
     ].join('\n')
@@ -100,7 +100,7 @@ function describeBugSteps(repoRoot: string): string {
     return [
         `Dev Bubbles: if this message reports a problem, record it on the bug map before investigating, the user watches it live. \`${cli} bug list\` shows the open bugs, reuse one instead of opening a duplicate. ${textRule} ${quoteRule}`,
         `1. Write the symptom as the user put it to ${bugTextFile}, then \`${cli} bug open --text-file ${bugTextFile}\` prints the bug id`,
-        `2. For each likely component, write why to ${bugTextFile}, then \`${cli} bug mark --text-file ${bugTextFile} -- <id> '<component>' suspected\`. \`${cli} components --find '<words>'\` lists the component ids that match a word or two from the symptom`,
+        `2. For each likely component, write why to ${bugTextFile}, then \`${cli} bug mark --text-file ${bugTextFile} -- <id> '<component>' suspected\`. \`${cli} components --find '<word>'\` lists the component ids that match a word from the symptom, run it once per word and never with a phrase`,
         `3. Narrow the marks while investigating, \`${cli} bug clear -- <id> '<target>'\` drops a ruled-out suspect`,
         `4. Write the root cause to ${bugTextFile}, then \`${cli} bug mark --text-file ${bugTextFile} -- <id> '<component or file>' confirmed\``,
         `5. \`${cli} bug fix <id>\` after the fix`,
