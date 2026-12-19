@@ -144,7 +144,16 @@ async function resolveTarget(repoRoot: string, target: string): Promise<Target> 
 }
 
 function toRepoPath(repoRoot: string, target: string): string {
-    return path.relative(repoRoot, path.resolve(repoRoot, target.replaceAll('\\', '/'))).replaceAll('\\', '/')
+    const resolved = path.resolve(repoRoot, target.replaceAll('\\', '/'))
+    return path.relative(realpathOr(repoRoot), realpathOr(resolved)).replaceAll('\\', '/')
+}
+
+function realpathOr(file: string): string {
+    try {
+        return fs.realpathSync(file)
+    } catch {
+        return file
+    }
 }
 
 function describeTarget(mark: Mark): string {
